@@ -6,6 +6,7 @@ package execwindow
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -27,7 +28,23 @@ const (
 
 	counter = "counter"
 	sampled = "sample:1000"
+
+	// OutsideClass is the reserved bound.class (execution-limits 2.4.0) of a record no binding launched or bounds: the virtual
+	// node observes this provider and the VMs it runs, which nothing holds to a ceiling as one scope.
+	OutsideClass = "outside"
 )
+
+// boundRows are one cell per resource row an execution is asked to bound (G5.1): a record with no bound cell of a row states
+// bounds_status.<cell> = unavailable:<reason>, never a number. Declared twin of ai-fleet-cluster execution.sql
+// execution_bound_family_cells.
+var boundRows = []string{"cpu.peak", "memory.peak", "processes.peak", "wallTime.total", "storageReadBytes.total",
+	"storageWriteBytes.total", "networkReceiveBytes.total", "networkTransmitBytes.total"}
+
+// unread is what no reading here measures: the host processes' disk and network bytes are not read, so each cell states why.
+var unread = map[string]string{
+	"storageReadBytes.total": "unavailable:vm-host-disk-counter-not-read", "storageWriteBytes.total": "unavailable:vm-host-disk-counter-not-read",
+	"networkReceiveBytes.total": "unavailable:no-vm-host-network-counter", "networkTransmitBytes.total": "unavailable:no-vm-host-network-counter",
+}
 
 // Subject is one execution: a Pod's VM, with the bounds it was built with, or the virtual node (Level node, no bounds).
 type Subject struct {
@@ -37,6 +54,7 @@ type Subject struct {
 	Binding     string // empty is a Pod's VM (Binding)
 	VCPU        uint   // 0 writes no bound
 	MemoryBytes uint64 // 0 writes no bound
+	Class       string // bound.class; OutsideClass for the node, empty writes none
 	Started     time.Time
 }
 
@@ -46,6 +64,7 @@ type Reading struct {
 	CPUNanos             uint64 // user + system CPU time
 	Footprint            uint64 // physical footprint now, bytes
 	LifetimeMaxFootprint uint64 // the kernel's high-water mark of the footprint since the process began, bytes
+	Processes            uint   // the host processes this reading read; 0 is not counted
 }
 
 // Window folds readings into one record. A window starts where the previous one ended, so consecutive windows tile the VM's life
@@ -58,6 +77,7 @@ type Window struct {
 	markStart  uint64
 	last, prev *Reading
 	peak       uint64
+	procPeak   uint
 	cpuPeak    float64
 	haveCPU    bool
 	areaMs     float64 // footprint integrated over time, byte-milliseconds
@@ -70,7 +90,7 @@ func First(s Subject) *Window { return &Window{subject: s, start: s.Started} }
 // it counts from that reading.
 func Resume(s Subject, r Reading) *Window {
 	cp := r
-	return &Window{subject: s, start: r.At, baseCPU: r.CPUNanos, markStart: r.LifetimeMaxFootprint, last: &cp, peak: r.Footprint}
+	return &Window{subject: s, start: r.At, baseCPU: r.CPUNanos, markStart: r.LifetimeMaxFootprint, last: &cp, peak: r.Footprint, procPeak: r.Processes}
 }
 
 // Observe folds one reading into the window.
@@ -86,6 +106,9 @@ func (w *Window) Observe(r Reading) {
 	}
 	if r.Footprint > w.peak {
 		w.peak = r.Footprint
+	}
+	if r.Processes > w.procPeak {
+		w.procPeak = r.Processes
 	}
 	cp := r
 	w.last = &cp
@@ -119,13 +142,36 @@ func (w *Window) Record(end time.Time) (map[string]any, *Window) {
 	if s.MemoryBytes > 0 {
 		out["bound.memory.peak"] = s.MemoryBytes
 	}
+	if s.Class != "" {
+		out["bound.class"] = s.Class
+	}
+	unbounded := "unavailable:no-bound-declared"
+	if s.Class == OutsideClass {
+		unbounded = "unavailable:outside-every-boundary"
+	}
+	for _, cell := range boundRows {
+		row := cell[:strings.IndexByte(cell, '.')]
+		if _, ok := out["bound."+row+".peak"]; !ok {
+			if _, ok := out["bound."+row+".total"]; !ok {
+				out["bounds_status."+cell] = unbounded
+			}
+		}
+	}
+	for cell, why := range unread {
+		out["usage_status."+cell] = why
+	}
 	next := &Window{subject: s, start: end}
 	if w.last == nil {
 		const why = "unavailable:vm-process-not-observed"
-		for _, cell := range []string{"cpu.total", "memory.peak", "memory.total"} {
+		for _, cell := range []string{"cpu.total", "memory.peak", "memory.total", "processes.peak"} {
 			out["usage_status."+cell] = why
 		}
 		return out, next
+	}
+	if w.procPeak > 0 {
+		out["usage.processes.peak"], out["usage_method.processes.peak"], out["usage_status.processes.peak"] = w.procPeak, sampled, "partial:sampled"
+	} else {
+		out["usage_status.processes.peak"] = "unavailable:processes-not-counted"
 	}
 	out["usage.cpu.total"] = float64(w.last.CPUNanos-min(w.baseCPU, w.last.CPUNanos)) / 1e6 // milliseconds of CPU time
 	out["usage_method.cpu.total"], out["usage_status.cpu.total"] = counter, "complete"
@@ -143,6 +189,7 @@ func (w *Window) Record(end time.Time) (map[string]any, *Window) {
 	next.baseCPU, next.markStart, next.prev = w.last.CPUNanos, w.last.LifetimeMaxFootprint, w.last
 	next.last = w.last
 	next.peak = w.last.Footprint
+	next.procPeak = w.last.Processes
 	return out, next
 }
 

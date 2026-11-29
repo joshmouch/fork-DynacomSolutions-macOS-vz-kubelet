@@ -190,6 +190,14 @@ func TestRunNodeWritesTheNodesWindows(t *testing.T) {
 		assert.Equal(t, "node:ai-fleet/macos-josh-mac", rec["execution.id"])
 		assert.Equal(t, "host:josh-mac/macos", rec["relation.parent"])
 		assert.InDelta(t, 1000.0, rec["usage.cpu.total"], 1e-6) // 100 ms a second over a 10 s window
+		// the node bounds nothing (outside every boundary) and states each row it cannot measure (G5.1)
+		assert.Equal(t, OutsideClass, rec["bound.class"])
+		for _, cell := range boundRows {
+			assert.Equal(t, "unavailable:outside-every-boundary", rec["bounds_status."+cell], cell)
+		}
+		assert.Equal(t, uint(1), rec["usage.processes.peak"]) // the provider's own process, no VM yet
+		assert.Equal(t, "unavailable:no-vm-host-network-counter", rec["usage_status.networkReceiveBytes.total"])
+		assert.Equal(t, "unavailable:vm-host-disk-counter-not-read", rec["usage_status.storageWriteBytes.total"])
 	}
 }
 

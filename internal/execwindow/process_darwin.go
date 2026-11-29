@@ -73,7 +73,7 @@ func (p process) Read() (Reading, error) {
 	if C.usage(p.pid, &cpu, &footprint, &footprintMax) != 0 {
 		return Reading{}, fmt.Errorf("proc_pid_rusage(%d) failed: the VM host process has exited", int(p.pid))
 	}
-	return Reading{At: time.Now(), CPUNanos: uint64(cpu), Footprint: uint64(footprint), LifetimeMaxFootprint: uint64(footprintMax)}, nil
+	return Reading{At: time.Now(), CPUNanos: uint64(cpu), Footprint: uint64(footprint), LifetimeMaxFootprint: uint64(footprintMax), Processes: 1}, nil
 }
 
 func vmProcessIDs() []int {

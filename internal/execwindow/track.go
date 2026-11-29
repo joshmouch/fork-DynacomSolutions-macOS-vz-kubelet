@@ -95,7 +95,7 @@ func (m *nodeMeter) Read() (Reading, error) {
 		footprint += reading.Footprint
 	}
 	m.last = seen
-	return Reading{At: own.At, CPUNanos: m.cpu, Footprint: footprint}, nil
+	return Reading{At: own.At, CPUNanos: m.cpu, Footprint: footprint, Processes: uint(len(readings))}, nil
 }
 
 // RunNode writes the virtual node's windows (node:<cluster>/<node>, parent the host from VZ_EXECUTION_NODE_PARENT) every
@@ -112,7 +112,7 @@ func (r *Recorder) RunNode(ctx context.Context) {
 		return
 	}
 	meter := &nodeMeter{r: r, self: self}
-	subject := Subject{ID: NodeID(r.cluster, r.node), Parent: r.nodeParent, Level: NodeLevel, Binding: NodeBinding}
+	subject := Subject{ID: NodeID(r.cluster, r.node), Parent: r.nodeParent, Level: NodeLevel, Binding: NodeBinding, Class: OutsideClass}
 	var w *Window
 	tick := time.NewTicker(r.every)
 	defer tick.Stop()
