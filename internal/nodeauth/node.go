@@ -241,7 +241,6 @@ func NewNode(name string, newProvider nodeutil.NewProviderFunc, routes RouteAtta
 				Name: name,
 				Labels: map[string]string{
 					"type":                   "virtual-kubelet",
-					"kubernetes.io/role":     "agent",
 					"kubernetes.io/hostname": name,
 				},
 			},
