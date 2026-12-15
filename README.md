@@ -523,6 +523,15 @@ secrets are fetched by name, which the Node authorizer permits.
 The cache directory is `~/Library/Caches/com.agoda.fleet.virtualization`. It holds OCI images and their digest
 files, plus pod mount volumes when `emptyDir` volumes are used.
 
+Native-only APFS images use the `com.agoda.macosvz.local-native-seal.v2` descriptor. Its seal binds the persistent
+volume UUID, inode, generation, birth time, change time and size of a regular kernel-immutable file. The UUID and
+file metadata are read through the same pinned file descriptor; the mount-assigned device number is not part of
+that identity, so remounting the volume preserves its images' seals.
+
+Native-only descriptors whose seals no longer match are reconstructed through the existing image constructor from
+their verified portable base. The portable base keeps its byte-digest authority while new derived images receive
+the current native seal format.
+
 ## Examples
 
 The [example](example) directory has ready-to-adapt manifests:

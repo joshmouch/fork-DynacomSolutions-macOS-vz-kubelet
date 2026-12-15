@@ -8,7 +8,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
-const AnnotationNativeSeal = "com.agoda.macosvz.local-native-seal.v1"
+const AnnotationNativeSeal = "com.agoda.macosvz.local-native-seal.v2"
 
 func nativeCached(ocispec.Descriptor, string) bool { return false }
 func ReleaseNativeFiles(string) error              { return nil }

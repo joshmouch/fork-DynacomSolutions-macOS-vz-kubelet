@@ -16,10 +16,10 @@ import (
 
 // AnnotationNativeSeal describes a node-local kernel-sealed file, NOT a byte
 // digest or a portable OCI blob. The descriptor digest covers this seal only.
-const AnnotationNativeSeal = "com.agoda.macosvz.local-native-seal.v1"
+const AnnotationNativeSeal = "com.agoda.macosvz.local-native-seal.v2"
 
 type nativeSeal struct {
-	Device     int32
+	VolumeUUID string
 	Inode      uint64
 	Generation uint32
 	Birth      unix.Timespec
@@ -28,21 +28,35 @@ type nativeSeal struct {
 }
 
 func readNativeSeal(path string) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(fd)
 	var fs unix.Statfs_t
-	if err := unix.Statfs(path, &fs); err != nil {
+	if err := unix.Fstatfs(fd, &fs); err != nil {
 		return nil, err
 	}
 	if string(fs.Fstypename[:4]) != "apfs" {
 		return nil, errors.New("native image seal requires APFS")
 	}
 	var st unix.Stat_t
-	if err := unix.Lstat(path, &st); err != nil {
+	if err := unix.Fstat(fd, &st); err != nil {
 		return nil, err
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Flags&unix.UF_IMMUTABLE == 0 {
 		return nil, errors.New("native image must be a regular kernel-immutable file")
 	}
-	return json.Marshal(nativeSeal{st.Dev, st.Ino, st.Gen, st.Btim, st.Ctim, st.Size})
+	volume, err := readNativeVolumeUUID(fd)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(newNativeSeal(volume, st))
+}
+
+func newNativeSeal(volume nativeVolumeUUID, st unix.Stat_t) nativeSeal {
+	return nativeSeal{VolumeUUID: string(volume), Inode: st.Ino, Generation: st.Gen,
+		Birth: st.Btim, Change: st.Ctim, Size: st.Size}
 }
 
 // ReleaseNativeFiles is used only by the existing private-staging cleanup owner.
